@@ -1,0 +1,32 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "fwlib.c"
+        "bootmgr_sd.c"
+        "bootmgr_ui.c"
+        "bootmgr_console.c"
+        "fonts/p4x_font_18.c"
+        "fonts/p4x_font_24.c"
+    INCLUDE_DIRS "."
+    REQUIRES
+        m5_bsp_corep4x
+        esp_lcd
+        esp_lcd_touch
+        esp_driver_sdspi
+        esp_driver_spi
+        fatfs
+        sdmmc
+        esp_partition
+        bootloader_support
+        esp_app_format
+        esp_system
+        esp_hw_support
+        esp_timer
+        nvs_flash
+        mbedtls
+        esp_driver_usb_serial_jtag
+        esp_lvgl_port
+        lvgl
+        freertos
+        log
+)

@@ -1,0 +1,52 @@
+# P4X SD Boot Manager
+
+Source for the graphical multi-firmware boot manager for the M5Stack CoreP4X
+(ESP32-P4, 16 MB flash). See the repository root
+[`README.md`](../README.md) and [`docs/USAGE.md`](../docs/USAGE.md) for the
+complete guide.
+
+## How it works
+
+- Flash `factory` holds this boot manager (2 MB partition).
+- Flash `ota_0` holds the active firmware (`0xBE0000` bytes).
+- `bootloader_components/main/bootloader_start.c` replaces the second-stage
+  bootloader. It boots `ota_0` only when the RTC/LP store register contains
+  the one-shot magic `0x50345842`, clears the request, and otherwise boots
+  `factory`.
+- `main/fwlib.c` scans `/sdcard/firmware/*.bin`, validates ESP32-P4 app
+  images including their appended SHA-256, saves the current image, writes
+  the selected image into `ota_0`, verifies it, and writes the one-shot boot
+  request.
+- `main/bootmgr_ui.c` implements the 480x480 LVGL menu and touch input.
+- `main/bootmgr_console.c` provides a 115200 baud USB-Serial-JTAG recovery
+  console.
+- `main/bootmgr_sd.c` mounts the SPI SD card with automatic formatting
+  disabled.
+
+## Build
+
+Requires ESP-IDF 5.5.4, target `esp32p4`. The component manager fetches LVGL
+9.5, esp_lvgl_port 2.8, and esp_lcd_touch 1.2.1 on the first build.
+
+```powershell
+idf.py -B build -D IDF_TARGET=esp32p4 build
+```
+
+Outputs are under `build/`: `bootloader/bootloader.bin`,
+`partition_table/partition-table.bin`, and `p4x_sdboot.bin`. Do not flash the
+VCube project's own bootloader or partition table on a device using this
+layout.
+
+The copied `components/m5_bsp_corep4x` is adapted to the IDF 5.5.4 DSI API and
+retains its original SPDX headers. It came from the V-Cube public source tree,
+which in turn took it from M5Stack's CoreP4X user demo.
+
+## Serial console
+
+Connect USB-C Data, open 115200 8N1, DTR/RTS off. Type `help` for commands:
+`status`, `list`, `rescan`, `install <0-based index>`, `backup`, `boot`,
+`reboot`, plus debug helpers `tap <x> <y>` and `shot`.
+
+Installation is an asynchronous task. The prompt returns immediately; use the
+screen progress, `P4X-FWLIB: installed ...`, and the application boot log to
+confirm completion.

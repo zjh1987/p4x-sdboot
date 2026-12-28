@@ -1,0 +1,6 @@
+* text=auto
+
+# Keep the patch bytes exactly as generated so its mixed CRLF/LF context
+# matches the upstream V-Cube repository index on every platform.
+*.patch -text
+*.png binary

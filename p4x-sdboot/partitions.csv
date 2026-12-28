@@ -1,0 +1,11 @@
+# Shared layout used by the P4X SD Boot Manager and the installed systems.
+# Existing data partitions (nvs, shot, storage) stay at their original offsets,
+# so the VCube settings and assets are preserved.
+#
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0xA000,  0x35000,
+phy_init, data, phy,     0x3F000, 0x1000,
+factory,  app,  factory, 0x40000, 0x200000,
+ota_0,    app,  ota_0,   0x240000, 0xBE0000,
+shot,     data, 0x40,    0xE20000, 0x180000,
+storage,  data, spiffs,  0xFA0000, 0x60000,

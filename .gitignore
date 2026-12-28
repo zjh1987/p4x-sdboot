@@ -1,0 +1,13 @@
+# ESP-IDF build output and component-manager downloads
+build/
+build-*/
+managed_components/
+sdkconfig
+sdkconfig.old
+
+# Local tools and logs
+__pycache__/
+*.pyc
+*.log
+.vscode/
+.idea/
