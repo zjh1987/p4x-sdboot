@@ -30,7 +30,7 @@ SD 固件库页面：
 
 - 必须是为 **ESP32-P4** 构建的标准 ESP-IDF 应用镜像。
 - 镜像必须带 ESP-IDF 末尾附加的 SHA-256（`hash_appended`，IDF 默认开启）。
-- 大小不得超过 `0xBE0000`（12,451,840 字节）。
+- 大小不得超过 `0x9F0000`（10,420,224 字节）。
 - 应用内部应有有效的 `esp_app_desc_t`；菜单显示的项目名和版本来自该结构。
 - 不要使用合并的整片镜像、bootloader、分区表、`.elf` 或测试用的裸数据。
 - 文件名建议只使用 ASCII 字母、数字、下划线、点和连字符。
@@ -60,6 +60,20 @@ python tools\upload_firmware_to_sd.py COM4 .\my-app.bin /sdcard/firmware/my-app.
 - 串口为 115200，脚本所在 Python 环境已安装 `pyserial`（ESP-IDF 的 Python 环境自带）。
 
 脚本会核对设备端文件大小和 CRC32。它使用逐块确认协议，速度约 5 KB/s；几 MB 以上的文件建议使用读卡器或 U 盘模式。
+
+### 2.5 启动器控制台的 raw 上传（较快）
+
+设备停在启动器时，可以连接 115200 的 USB-Serial-JTAG 控制台，使用维护命令
+`upload <path> <size>`。主机脚本会发送 2048 字节的 block，收到一个 `K` 后再发下一块，
+最后核对设备端 CRC32：
+
+```powershell
+python tools\upload_bootmgr.py COM4 .\my-app.bin /sdcard/firmware/my-app.bin
+```
+
+需要 `pyserial`。上传完成后执行 `rescan`。该协议不经过控制台的文本行解析，实测约
+320 KiB/s；控制台会暂时关闭 ESP_LOG 输出。它只用于启动器处于菜单/空闲状态时，不能在
+安装擦写进行中执行。
 
 ## 3. 安装和切换
 
@@ -106,6 +120,7 @@ python tools\upload_firmware_to_sd.py COM4 .\my-app.bin /sdcard/firmware/my-app.
 | `reboot` | 清除启动请求并重启回启动器 |
 | `tap <x> <y>` | 调试：注入一次逻辑屏幕触摸（480×480） |
 | `shot` | 调试：输出当前屏幕的原始 RGB565 画面（stride 960） |
+| `upload <路径> <字节数>` | 维护：raw 分块上传文件到 SD（需要主机端 `tools/upload_bootmgr.py`） |
 
 `install` 是异步任务。命令会立即返回，`status` 可能显示 `job : busy`；应以屏幕进度、`P4X-FWLIB: installed ...` 和随后的应用启动日志为准。失败时屏幕会显示错误对话框，点“确认”后再重试。
 
@@ -159,11 +174,19 @@ python -m esptool --chip esp32p4 --port COM4 --baud 921600 --before default_rese
 
 该操作会覆盖当前分区布局和 NVS。本仓库不附带任何人的完整 Flash 备份或 NVS 数据。
 
-## 7. 兼容性说明
+## 7. 官方系统兼容性
+
+当前布局和启动器已经验证官方 **UIFlow2.0 CoreP4X v2.5.6-hotfix** 与
+**CoreP4X User Demo v1.0.0**。它们需要额外的数据分区/辅助分区表，
+详见 [docs/OFFICIAL_SYSTEMS.md](OFFICIAL_SYSTEMS.md)。
+
+## 8. 兼容性说明
 
 - 一个活动槽，一次一个完整系统。
-- 固定分区布局为 `factory` 2 MB + `ota_0` 0xBE0000，并保留 `nvs`、`phy_init`、`shot`、`storage`。不同分区需求的应用可能无法工作。
-- 所有系统共享 NVS；请使用独立 namespace。
+- 分区布局为 `factory` 1 MB + `ota_0` 0x9F0000，并保留 `nvs`、`phy_init`、`shot`、`storage`；可选的 `sys`、`uiflow_nvs`、`vfs` 供 UIFlow 使用。不同分区需求的应用可能无法工作。
+- 主表 `nvs@0xA000` 由启动器、VCube 和 User Demo 共用；UIFlow 从 `0x8000` 的辅助表使用独立 `uiflow_nvs@0x1C0000`。
+- User Demo 官方整包的 3 MB `storage` 网页资源没有安装；当前 `storage` 是 VCube 的 384 KB 分区。
+- 没有 ESP32-C6 Wi-Fi 扩展时，UIFlow 可以启动，但 Wi-Fi/MQTT 不可用。
 - 不自动格式化卡，不使用 exFAT。
-- 启动器没有文件删除/上传按钮；请从电脑管理 SD 卡。
+- 启动器界面没有文件删除/上传按钮；控制台有 `upload` raw 上传命令，可通过电脑读卡器或控制台管理 SD 卡。
 - 触摸输入使用与 VCube 相同的 CST3530 驱动；如果触摸不可用，仍可使用串口控制台。

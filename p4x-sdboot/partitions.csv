@@ -1,11 +1,26 @@
 # Shared layout used by the P4X SD Boot Manager and the installed systems.
-# Existing data partitions (nvs, shot, storage) stay at their original offsets,
-# so the VCube settings and assets are preserved.
+# NVS at 0xA000 and shot/storage stay at their original offsets, so the VCube
+# settings and assets are preserved.
 #
-# Name,   Type, SubType, Offset,   Size
-nvs,      data, nvs,     0xA000,  0x35000,
-phy_init, data, phy,     0x3F000, 0x1000,
-factory,  app,  factory, 0x40000, 0x200000,
-ota_0,    app,  ota_0,   0x240000, 0xBE0000,
-shot,     data, 0x40,    0xE20000, 0x180000,
-storage,  data, spiffs,  0xFA0000, 0x60000,
+# The factory partition is 1 MB (the launcher is about 950 KB) and ota_0 is
+# 0x9F0000 bytes: every tested app (VCube 10,276,976 B, User Demo 8,839,248 B,
+# UIFlow 7,515,968 B) still fits.  The space freed this way holds the official
+# UIFlow assets:
+#   sys        - official littlefs /system image (512 KB copy)
+#   uiflow_nvs - official UIFlow NVS image, isolated from VCube's NVS
+#   vfs        - official littlefs /flash files rebuilt for 0x1F0000 bytes
+# An auxiliary partition table with these labels (and nvs pointing at
+# uiflow_nvs) is also written at 0x8000 for UIFlow's MicroPython build, which
+# reads its partition table from that address.  The launcher, VCube and User
+# Demo read this main table at 0x9000.
+#
+# Name,      Type, SubType, Offset,   Size,     Flags
+nvs,         data, nvs,     0xA000,   0x35000,
+phy_init,    data, phy,     0x3F000,  0x1000,
+factory,     app,  factory, 0x40000,  0x100000,
+sys,         data, 0x81,    0x140000, 0x80000,
+uiflow_nvs,  data, nvs,     0x1C0000, 0x6000,
+ota_0,       app,  ota_0,   0x240000, 0x9F0000,
+vfs,         data, 0x81,    0xC30000, 0x1F0000,
+shot,        data, 0x40,    0xE20000, 0x180000,
+storage,     data, spiffs,  0xFA0000, 0x60000,

@@ -1,5 +1,6 @@
 #include "bootmgr_console.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +17,8 @@
 #include "freertos/task.h"
 #include "fwlib.h"
 #include "lvgl.h"
+#include "esp_private/periph_ctrl.h"
+#include "hal/usb_serial_jtag_ll.h"
 
 static const char *TAG = "P4X-CONSOLE";
 
@@ -23,6 +26,123 @@ static void console_write(const char *text)
 {
     fputs(text, stdout);
     fflush(stdout);
+}
+
+static uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t len)
+{
+    crc = ~crc;
+    for (size_t i = 0; i < len; i++) {
+        crc ^= data[i];
+        for (int bit = 0; bit < 8; bit++) {
+            crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+        }
+    }
+    return ~crc;
+}
+
+static bool serial_read_exact(uint8_t *buf, size_t len, uint32_t timeout_ms)
+{
+    size_t got = 0;
+    TickType_t last = xTaskGetTickCount();
+    while (got < len) {
+        const int r = usb_serial_jtag_read_bytes(buf + got, (uint32_t)(len - got),
+                                                 pdMS_TO_TICKS(50));
+        if (r > 0) {
+            got += (size_t)r;
+            last = xTaskGetTickCount();
+        } else if ((xTaskGetTickCount() - last) > pdMS_TO_TICKS(timeout_ms)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool serial_write_all(const uint8_t *buf, size_t len)
+{
+    size_t sent = 0;
+    while (sent < len) {
+        const int r = usb_serial_jtag_write_bytes(buf + sent, len - sent,
+                                                  pdMS_TO_TICKS(500));
+        if (r <= 0) {
+            return false;
+        }
+        sent += (size_t)r;
+    }
+    return true;
+}
+
+/* Raw block upload used only by the local maintenance tool.  The host sends
+ * one 2048-byte block after each 'K' acknowledgement.  All logging is muted
+ * during the transfer so the serial stream contains only these bytes. */
+static void do_upload(const char *path, uint32_t size)
+{
+    if (!bootmgr_sd_mounted()) {
+        console_write("ERR sd not mounted\n");
+        return;
+    }
+    if (strncmp(path, "/sdcard/", 8) != 0) {
+        console_write("ERR path must be under /sdcard/\n");
+        return;
+    }
+    if (bootmgr_ui_busy()) {
+        console_write("ERR busy\n");
+        return;
+    }
+
+    FILE *f = fopen(path, "wb");
+    if (f == NULL) {
+        printf("ERR open %s failed\n", path);
+        fflush(stdout);
+        return;
+    }
+    const uint32_t block = 2048;
+    uint8_t *buf = malloc(block);
+    if (buf == NULL) {
+        fclose(f);
+        console_write("ERR no memory\n");
+        return;
+    }
+
+    esp_log_level_set("*", ESP_LOG_NONE);
+    vTaskDelay(pdMS_TO_TICKS(80));
+    console_write("READY\n");
+
+    uint32_t remaining = size;
+    uint32_t crc = 0;
+    bool ok = true;
+    while (remaining > 0) {
+        const uint32_t want = remaining > block ? block : remaining;
+        if (!serial_read_exact(buf, want, 15000)) {
+            ok = false;
+            break;
+        }
+        if (fwrite(buf, 1, want, f) != want) {
+            ok = false;
+            break;
+        }
+        crc = crc32_update(crc, buf, want);
+        const uint8_t ack = 'K';
+        if (!serial_write_all(&ack, 1)) {
+            ok = false;
+            break;
+        }
+        remaining -= want;
+    }
+    if (ok && fflush(f) != 0) {
+        ok = false;
+    }
+    fclose(f);
+    free(buf);
+
+    if (ok) {
+        printf("UPLOAD_OK %u %08x\n", (unsigned)size, (unsigned)crc);
+        fflush(stdout);
+    } else {
+        remove(path);
+        printf("ERR upload failed at %u bytes remaining\n", (unsigned)remaining);
+        fflush(stdout);
+    }
+    esp_log_level_set("*", ESP_LOG_INFO);
 }
 
 static void print_status(void)
@@ -88,6 +208,7 @@ static void print_help(void)
            "  reboot               reboot without a boot request (back to this menu)\n"
            "  tap <x> <y>          inject a tap (automation/debug, logical screen coords)\n"
            "  shot                 send the current screen as raw RGB565 over USB\n"
+           "  upload <path> <size> raw block upload (maintenance, host waits for READY)\n"
            "The screen is the primary UI; these commands are for recovery/testing.\n");
     fflush(stdout);
 }
@@ -218,6 +339,9 @@ static void handle_line(char *line)
         fflush(stdout);
     } else if (strcmp(argv[0], "shot") == 0) {
         send_shot();
+    } else if (strcmp(argv[0], "upload") == 0 && argc >= 3) {
+        const uint32_t size = (uint32_t)strtoul(argv[2], NULL, 10);
+        do_upload(argv[1], size);
     } else {
         console_write("unknown command; type help\n");
     }
@@ -261,15 +385,29 @@ static void console_task(void *arg)
 
 void bootmgr_console_start(void)
 {
+    /* The official UIFlow firmware runs MicroPython's own USB-Serial/JTAG
+     * REPL.  After its run, some USB-Serial/JTAG interrupt-mask/status state
+     * can survive a software reset and makes the interrupt watchdog fire
+     * inside usb_serial_jtag_driver_install.  Mask, drain and clear the
+     * peripheral before letting the IDF driver touch it. */
+    int __DECLARE_RCC_ATOMIC_ENV __attribute__((unused));
+    usb_serial_jtag_ll_enable_bus_clock(true);
+    usb_serial_jtag_ll_disable_intr_mask(USB_SERIAL_JTAG_LL_INTR_MASK);
+    uint8_t stale[64];
+    while (usb_serial_jtag_ll_rxfifo_data_available()) {
+        (void)usb_serial_jtag_ll_read_rxfifo(stale, sizeof(stale));
+    }
+    usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_LL_INTR_MASK);
+
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-    cfg.rx_buffer_size = 2048;
+    cfg.rx_buffer_size = 16384;
     cfg.tx_buffer_size = 4096;
     esp_err_t err = usb_serial_jtag_driver_install(&cfg);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "usb serial driver: %s", esp_err_to_name(err));
         return;
     }
-    if (xTaskCreate(console_task, "p4x_console", 6144, NULL, 3, NULL) != pdPASS) {
+    if (xTaskCreate(console_task, "p4x_console", 10240, NULL, 3, NULL) != pdPASS) {
         ESP_LOGE(TAG, "console task allocation failed");
     }
 }

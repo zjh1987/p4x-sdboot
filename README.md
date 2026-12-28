@@ -14,8 +14,9 @@
 - 安装前检查 ESP 应用镜像的芯片、应用描述、容量和末尾 SHA-256；安装后再次校验。
 - 当前系统自动备份到 SD；相同内容不会重复备份；写入后的校验失败时尝试恢复旧系统。
 - 自定义第二阶段引导：仅根据一次性的 RTC/LP 请求启动活动槽，复位后自动回到启动菜单。
-- USB-Serial-JTAG 恢复控制台，可在触摸不可用时查看状态、扫描、备份、安装和启动。
+- USB-Serial-JTAG 恢复控制台，可在触摸不可用时查看状态、扫描、备份、安装和启动；支持从 UIFlow 返回时清理残留的 USB 中断状态。
 - 保留 VCube 的 `nvs`、`shot`、`storage`、`phy_init` 分区偏移，现有 VCube 设置和资源可以继续使用。
+- 分区布局兼容官方 **UIFlow2.0 CoreP4X**（需要 `sys`/`vfs` 和独立 NVS）和 **CoreP4X User Demo**；这两个官方系统可作为 SD 固件库选项安装、启动和切换。
 - 附带第二个轻量示例系统 **P4X Lab 1.0.0**，用于验证多系统切换。
 
 ## 重要：SD 卡是固件库，不是可执行存储器
@@ -25,19 +26,23 @@
 | 区域 | 位置 | 大小 | 作用 |
 |---|---|---:|---|
 | 自定义引导 | Flash `0x2000` | 约 22 KB | 一次性选择活动槽，平时进入启动器 |
-| 启动器工厂区 `factory` | Flash `0x40000` | 2 MB | 菜单、SD 管理、安装/备份 |
-| 活动应用槽 `ota_0` | Flash `0x240000` | `0xBE0000` = 12,451,840 B | 同一时刻运行一个完整系统 |
+| 启动器工厂区 `factory` | Flash `0x40000` | `0x100000` = 1 MB | 菜单、SD 管理、安装/备份 |
+| UIFlow `sys` | Flash `0x140000` | `0x80000` = 512 KB | 官方 UIFlow 系统资源（littlefs） |
+| UIFlow 独立 NVS | Flash `0x1C0000` | `0x6000` = 24 KB | `uiflow_nvs`，与 VCube NVS 隔离 |
+| 活动应用槽 `ota_0` | Flash `0x240000` | `0x9F0000` = 10,420,224 B | 同一时刻运行一个完整系统 |
+| UIFlow `vfs` | Flash `0xC30000` | `0x1F0000` = 2,031,616 B | 官方 UIFlow 用户文件（littlefs） |
 | 其他系统镜像 | SD `/sdcard/firmware/` | 随卡容量 | 固件库，切换时复制到活动槽 |
 | `nvs`、`shot`、`storage` | 保持 VCube 原偏移 | 不变 | 共享数据和资源 |
 
-**同一时刻只有一个 12 MB 级系统在运行。** SD 上可以放很多系统，切换 10 MB 级固件通常需要约一分钟，期间会擦写活动槽。这不是“多个大系统同时留在 Flash”，也不是“从 SD 直接执行普通固件”。这样做的优点是：现有 VCube 不需要改写为特殊 ABI，SD 容量不再受 16 MB Flash 限制。
+**同一时刻只有一个系统在运行。** SD 上可以放很多系统，切换 10 MB 级固件通常需要约一分钟，期间会擦写活动槽。这不是“多个大系统同时留在 Flash”，也不是“从 SD 直接执行普通固件”。这样做的优点是：现有 VCube 不需要改写为特殊 ABI，SD 容量不再受 16 MB Flash 限制。
 
 其他限制：
 
 - 这里的分区布局固定为上述 16 MB 布局。只使用标准 NVS 或 `shot`/`storage` 的应用更兼容；依赖其他专用分区、不同偏移或第二个 OTA 槽的固件可能无法运行。
-- 所有系统共享同一个 NVS，应用应使用各自的 NVS namespace。
+- 主分区表的 `nvs`（`0xA000`）由启动器、VCube 和 User Demo 共用；VCube 设置保留在这里。UIFlow 的 MicroPython 构建从 `0x8000` 读取辅助分区表，其 `nvs` 标签指向独立的 `uiflow_nvs`（`0x1C0000`）。
+- User Demo 的官方整包还带一个 3 MB `storage` SPIFFS（网页前端资源）；本布局的 `storage@0xFA0000` 是 VCube 的 384 KB 分区，未被替换。User Demo 的板载 LVGL 界面可启动，但网页资源功能可能缺素材。
 - SD 必须已经是 FAT 文件系统；启动管理器**不会自动格式化**，当前 FAT 配置未启用 exFAT。
-- 启动器没有内置文件上传和删除按钮。新增/删除 `.bin` 请在电脑上操作 SD 卡，或用 V-Cube 的 U 盘模式。
+- 启动器有控制台 `upload` 维护命令（`tools/upload_bootmgr.py`），但界面没有文件上传或删除按钮。新增/删除 `.bin` 也可以在电脑上操作 SD 卡，或用 V-Cube 的 U 盘模式。
 
 ## 仓库结构
 
@@ -51,6 +56,7 @@ patches/                 V-Cube 1.0.0 构建所需的修改补丁
 tools/                   串口上传固件与画面采集辅助脚本
 docs/USAGE.md            完整使用说明
 docs/ARCHITECTURE.md     启动、分区与安装流程
+docs/OFFICIAL_SYSTEMS.md 官方 UIFlow / User Demo 的兼容布局与数据准备
 docs/TESTING.md          真机验证记录（已脱敏）
 LICENSES/                第三方许可证文本
 ```
@@ -106,10 +112,15 @@ python -m esptool --chip esp32p4 --port COM4 --baud 921600 `
 
 写完按一下设备的复位/电源键，屏幕应进入 **P4X 多系统启动器**。如果使用其他应用代替 VCube，也必须把它的应用 `.bin` 写到 `0x240000` 的 `ota_0`。
 
+以上是只用启动器和普通应用时的最小写入。要让官方 UIFlow 也成为可选系统，还需要按
+[docs/OFFICIAL_SYSTEMS.md](docs/OFFICIAL_SYSTEMS.md) 在 `0x8000` 写辅助分区表，并在
+`sys@0x140000`、`uiflow_nvs@0x1C0000`、`vfs@0xC30000` 写入 UIFlow 数据。只使用启动器、
+VCube、P4X Lab 或 User Demo 时，这三个数据分区可以暂时留空。
+
 ## 添加与切换系统
 
 1. 准备标准 ESP32-P4 应用 `.bin`（不是合并整包、bootloader、分区表或 `.elf`）。
-2. 把它复制到 SD 卡的 `/sdcard/firmware/`，推荐使用电脑读卡器；也可以先启动 VCube 后用 U 盘模式，或参考 `tools/upload_firmware_to_sd.py`。
+2. 把它复制到 SD 卡的 `/sdcard/firmware/`，推荐使用电脑读卡器；也可以先启动 VCube 后用 U 盘模式，或使用启动器控制台的 `upload` 命令配合 `tools/upload_bootmgr.py`（实测约 320 KiB/s）。在 VCube 中也可以用 `tools/upload_firmware_to_sd.py`（较慢，约 5 KB/s）。
 3. 回到启动器，打开 **SD 固件库**，点 **重新扫描**（启动时也会自动扫描）。
 4. 点目标固件右侧的 **安装并启动**。启动器会校验镜像、自动备份当前活动系统，然后写入并重启进入新系统。
 5. 在任意系统运行时按复位键/重新上电，就会回到启动器。
@@ -117,11 +128,11 @@ python -m esptool --chip esp32p4 --port COM4 --baud 921600 `
 固件库要求：
 
 - 必须是带 ESP-IDF 末尾 SHA-256 的 ESP32-P4 应用镜像（IDF 默认会附加）。
-- 应用大小不超过 12,451,840 字节。
+- 应用大小不超过 `0x9F0000`（10,420,224 字节）。
 - 系统名和版本来自镜像内的 `esp_app_desc_t`，由工程的 `project(... VERSION ...)` 决定。
 - 菜单显示为“不可用”的项不会被安装；可以先查看错误原因，再替换文件并重新扫描。
 
-更完整的操作、串口命令、自动备份命名、故障排查和恢复步骤见 [docs/USAGE.md](docs/USAGE.md)。
+更完整的操作、串口命令、自动备份命名、故障排查和恢复步骤见 [docs/USAGE.md](docs/USAGE.md)。官方系统的兼容布局、数据准备和 M5Burner 手动烧录说明见 [docs/OFFICIAL_SYSTEMS.md](docs/OFFICIAL_SYSTEMS.md)。
 
 ## 验证状态
 
@@ -133,6 +144,9 @@ python -m esptool --chip esp32p4 --port COM4 --baud 921600 `
 - 用控制台切换回 VCube，自动备份去重；
 - 故意校验失败的固件被拒绝，未造成活动槽写入；
 - VCube 的 NVS、显示、SD 和有线网络在迁移后保持可用。
+- 从 SD 固件库安装并启动官方 **UIFlow2.0 CoreP4X v2.5.6-hotfix**：`/system` 与 `/flash` 挂载，使用独立 NVS，复位能回到启动器；
+- 从 SD 固件库安装并启动官方 **CoreP4X User Demo v1.0.0**：主界面、开机音频、SD 和以太网初始化日志正常；
+- 从 UIFlow 复位时启动器清理 USB-Serial/JTAG 残留中断状态，避免控制台初始化触发中断看门狗。
 
 详见 [docs/TESTING.md](docs/TESTING.md)。
 
