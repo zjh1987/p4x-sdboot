@@ -1,0 +1,8 @@
+name = System Info
+name_zh_cn = 系统信息
+version = 1.0.0
+kind = app
+category = tool
+entry = main.lua
+icon = main.png
+description = Shows network, SD card, memory and uptime

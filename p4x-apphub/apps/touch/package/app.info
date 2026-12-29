@@ -1,0 +1,8 @@
+name = Touch Demo
+name_zh_cn = 触摸交互
+version = 1.0.0
+kind = app
+category = tool
+entry = main.lua
+icon = main.png
+description = Button click counter, slider and progress bar demo

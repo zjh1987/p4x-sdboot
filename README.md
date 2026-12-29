@@ -18,6 +18,7 @@
 - 保留 VCube 的 `nvs`、`shot`、`storage`、`phy_init` 分区偏移，现有 VCube 设置和资源可以继续使用。
 - 分区布局兼容官方 **UIFlow2.0 CoreP4X**（需要 `sys`/`vfs` 和独立 NVS）和 **CoreP4X User Demo**；这两个官方系统可作为 SD 固件库选项安装、启动和切换。
 - 附带第二个轻量示例系统 **P4X Lab 1.0.0**，用于验证多系统切换。
+- 附带 **P4X AppHub 1.0.0** 固件模块：SD 卡 Lua 应用平台 + 网页 IDE，设备通过有线以太网获取 IP 后，可在电脑浏览器里开发、上传、运行和调试应用（见下文“P4X AppHub 固件模块”）。
 
 ## 重要：SD 卡是固件库，不是可执行存储器
 
@@ -52,6 +53,11 @@ p4x-sdboot/              ESP-IDF 启动管理器工程
   components/            CoreP4X 板级支持（IDF 5.5.4 适配）
   main/                  菜单、固件校验/安装、SD 挂载、控制台、字体
 p4x-lab-demo/            第二个示例系统（显示/触摸/电池/运行时间）
+p4x-apphub/              P4X AppHub 固件模块（SD 卡 Lua 应用平台 + 网页 IDE）
+  main/                  固件源码（LVGL 启动界面、以太网、HTTP API、Lua 运行时与绑定、字体）
+  components/            CoreP4X 板级支持与 Lua 5.4.7 源码
+  web/ apps/ tools/      嵌入式网页 IDE、示例 Lua 应用、命令行部署工具
+  docs/                  APP_DEV.md（Lua API）、WEB_API.md（REST API）
 patches/                 V-Cube 1.0.0 构建所需的修改补丁
 tools/                   串口上传固件与画面采集辅助脚本
 docs/USAGE.md            完整使用说明
@@ -71,6 +77,9 @@ idf.py -B build -D IDF_TARGET=esp32p4 build
 
 cd ..\p4x-lab-demo
 idf.py -B build -D IDF_TARGET=esp32p4 build
+
+cd ..\p4x-apphub
+idf.py -B build -D IDF_TARGET=esp32p4 build
 ```
 
 构建产物：
@@ -79,6 +88,7 @@ idf.py -B build -D IDF_TARGET=esp32p4 build
 - `p4x-sdboot/build/partition_table/partition-table.bin`
 - `p4x-sdboot/build/p4x_sdboot.bin`
 - `p4x-lab-demo/build/p4x_lab_demo.bin`
+- `p4x-apphub/build/p4x_apphub.bin`
 
 仓库是源码仓库，不包含预编译固件。首次安装需要把引导、分区表、启动器以及一个可启动的应用程序（例如 VCube）写入设备。
 
@@ -134,6 +144,27 @@ VCube、P4X Lab 或 User Demo 时，这三个数据分区可以暂时留空。
 
 更完整的操作、串口命令、自动备份命名、故障排查和恢复步骤见 [docs/USAGE.md](docs/USAGE.md)。官方系统的兼容布局、数据准备和 M5Burner 手动烧录说明见 [docs/OFFICIAL_SYSTEMS.md](docs/OFFICIAL_SYSTEMS.md)。
 
+## P4X AppHub 固件模块
+
+`p4x-apphub/` 是一个可直接从 SD 固件库安装的系统镜像（约 3.6 MB，使用与启动器相同的 `partitions.csv`，只占用 `ota_0`）。它把 CoreP4X 变成一个**基于 IP 的 Lua 应用平台**：
+
+- 启动后屏幕显示设备地址 `http://<IP>/`、以太网/SD 状态和 `/sdcard/apps/` 中的应用卡片（点按运行）。
+- 电脑浏览器打开该地址即可使用内置网页 IDE：概览与屏幕实时预览、应用管理、DevRun 在线编辑并运行、文件管理、实时日志。
+- 应用格式与 holocubic 兼容（`/sdcard/apps/<app-id>/app.info` + `main.lua`），支持 `lv_*`（LVGL 9.5）、`app`/`tmr`/`key`/`file`/`sys`/`http`/`sjson` 等 Lua API；支持上传 ZIP 安装应用。
+- 附带命令行工具 `p4x-apphub/tools/p4x.py`（`deploy` / `run` / `logs` / `screen` 等），仅依赖 Python 标准库。
+
+使用步骤：
+
+1. 按“构建”一节生成 `p4x-apphub/build/p4x_apphub.bin`（或从 GitHub Actions 工作流 `build-p4x-apphub.yml` 的产物 `p4x-apphub-firmware` 下载）。
+2. 把它复制到 SD 卡 `/sdcard/firmware/`，在启动器的 **SD 固件库** 中点 **安装并启动**。
+3. 用网线连接设备，按屏幕显示的地址在浏览器打开网页 IDE，或执行：
+
+```powershell
+python p4x-apphub\tools\p4x.py --host 192.168.31.196 deploy p4x-apphub\apps\hello --run
+```
+
+应用、API 与部署细节见 [p4x-apphub/README.md](p4x-apphub/README.md)、[p4x-apphub/docs/APP_DEV.md](p4x-apphub/docs/APP_DEV.md) 和 [p4x-apphub/docs/WEB_API.md](p4x-apphub/docs/WEB_API.md)。应用运行中触摸屏幕左下角“返回”可回到应用列表；设备复位会回到本启动器。
+
 ## 验证状态
 
 已在 M5Stack CoreP4X（ESP32-P4 rev v3.2、16 MB Flash、32 MB PSRAM、32 GB SD）上验证：
@@ -148,7 +179,14 @@ VCube、P4X Lab 或 User Demo 时，这三个数据分区可以暂时留空。
 - 从 SD 固件库安装并启动官方 **CoreP4X User Demo v1.0.0**：主界面、开机音频、SD 和以太网初始化日志正常；
 - 从 UIFlow 复位时启动器清理 USB-Serial/JTAG 残留中断状态，避免控制台初始化触发中断看门狗。
 
-详见 [docs/TESTING.md](docs/TESTING.md)。
+**P4X AppHub 1.0.0 固件模块**（尚未在真机上验证）：
+
+- ESP-IDF 5.5.4 编译通过，生成 `p4x_apphub.bin`（3,757,840 字节，SHA-256 `93363ca9203f58d1c2f238dd942d4475451bcb0b939d43d7b24ec56fd681060e`）；
+- 按 `fwlib` 规则校验通过：ESP 镜像魔数、芯片 ID `ESP32P4`、`hash_appended=1`、应用描述 `p4x_apphub / 1.0.0`、末尾 SHA-256 一致、大小小于 `ota_0` 槽容量；
+- 网页 IDE（Chromium）、命令行工具与全部示例应用/模板在模拟设备服务和 Lua 5.4 模拟环境中测试通过；
+- 真机上的显示/触摸、IP101 以太网、SD 卡挂载与网页访问需要在设备上按 `p4x-apphub/README.md` 流程实测（以太网引脚与 PHY 配置沿用 V-Cube 已验证参数，显示/触摸/SD 沿用 p4x-sdboot 已验证代码）。
+
+详见 [docs/TESTING.md](docs/TESTING.md) 与 [p4x-apphub/README.md](p4x-apphub/README.md)。
 
 ## 许可与致谢
 
@@ -156,8 +194,10 @@ VCube、P4X Lab 或 User Demo 时，这三个数据分区可以暂时留空。
 
 感谢：
 
-- [V-Cube firmware](https://github.com/VergiliousWong/vcube-firmware) 提供 CoreP4X 板级支持基础与 VCube 应用；
+- [V-Cube firmware](https://github.com/VergiliousWong/vcube-firmware) 提供 CoreP4X 板级支持基础、以太网配置与 VCube 应用；
 - [M5Stack CoreP4X UserDemo](https://github.com/m5stack/M5CoreP4X-UserDemo) 提供原始板级参考；
-- [ESP-IDF](https://github.com/espressif/esp-idf)、[LVGL](https://github.com/lvgl/lvgl) 与 `esp_lvgl_port` 的开发者。
+- [ESP-IDF](https://github.com/espressif/esp-idf)、[LVGL](https://github.com/lvgl/lvgl) 与 `esp_lvgl_port` 的开发者；
+- [Lua](https://www.lua.org/)（P4X AppHub 内置 Lua 5.4.7，MIT）与 [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC)（P4X AppHub 中文字体，SIL OFL 1.1）；
+- [holocubic-apps](https://github.com/clocteck/holocubic-apps) 提供 Lua 应用格式与接口设计参考。
 
 本项目不是 M5Stack 或 Espressif 的官方产品。

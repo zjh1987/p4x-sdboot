@@ -1,0 +1,8 @@
+name = HTTP Demo
+name_zh_cn = 网络请求
+version = 1.0.0
+kind = app
+category = tool
+entry = main.lua
+icon = main.png
+description = Synchronous http.get demo with a button

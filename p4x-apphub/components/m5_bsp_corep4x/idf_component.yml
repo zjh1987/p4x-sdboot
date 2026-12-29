@@ -1,0 +1,10 @@
+version: "0.1.0"
+description: "M5Stack CoreP4X (C157) board support, V-Cube! trimmed port"
+license: "Apache-2.0 AND MIT"
+targets:
+  - esp32p4
+dependencies:
+  idf: ">=5.5"
+  espressif/esp_lcd_touch:
+    version: "1.2.1"
+    public: true

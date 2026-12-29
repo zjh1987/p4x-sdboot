@@ -1,0 +1,8 @@
+name = Hello
+name_zh_cn = 你好世界
+version = 1.0.0
+kind = app
+category = tool
+entry = main.lua
+icon = main.png
+description = Minimal demo app with an animated counter

@@ -1,0 +1,8 @@
+name = Clock
+name_zh_cn = 数字时钟
+version = 1.0.0
+kind = app
+category = clock
+entry = main.lua
+icon = main.png
+description = Digital clock and date (NTP synced over Ethernet)

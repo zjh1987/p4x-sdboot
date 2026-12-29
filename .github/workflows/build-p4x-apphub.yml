@@ -1,0 +1,40 @@
+name: Build p4x-apphub firmware
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'p4x-apphub/**'
+      - '.github/workflows/build-p4x-apphub.yml'
+  pull_request:
+    paths:
+      - 'p4x-apphub/**'
+      - '.github/workflows/build-p4x-apphub.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.5.4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build p4x_apphub
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          cd p4x-apphub
+          idf.py -B build -D IDF_TARGET=esp32p4 build
+
+      - name: Collect artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp p4x-apphub/build/p4x_apphub.bin dist/p4x-apphub.bin
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p4x-apphub-firmware
+          path: dist/p4x-apphub.bin
