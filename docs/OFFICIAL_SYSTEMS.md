@@ -77,6 +77,19 @@ python -m esptool --chip esp32p4 image_info corep4x-user-demo-v1.0.0.bin
 两个提取结果应分别与上表的长度和 SHA-256 一致，且 `esptool` 显示
 `Checksum ... (valid)` 和 `Validation Hash ... (valid)`。
 
+也可以用仓库自带的脚本自动完成同样的提取（不需要 `esptool`，只读 Python 标准库 / 自动检查 ESP32-P4、SHA-256 和 `ota_0` 容量）：
+
+```powershell
+python tools\extract_app_image.py TiltBox-0.9.0.bin
+# 默认输出 TiltBox-0.9.0-app.bin；再复制到 SD 卡 firmware 文件夹
+python tools\extract_app_image.py TiltBox-0.9.0.bin -o TiltBox-0.9.0-app.bin
+```
+
+脚本会读取 `0x8000` / `0x9000` 的 ESP-IDF 分区表，找到第一个 app 分区（优先 `factory`），
+裁出该应用镜像并验证镜像校验和与末尾 SHA-256。**它不会修改镜像或打包第三方数据分区**：
+如果某个商店固件需要额外专用数据分区，或应用镜像超过 `0x9F0000`，脚本会报错/需要另行适配。
+脚本也可以传入已经是应用镜像的 `.bin`（以 `0xE9` 开头）进行校验。
+
 ### 2. UIFlow `sys` / `vfs` / `uiflow_nvs`
 
 官方 UIFlow 整包的布局为：`nvs@0x9000`、`phy_init@0xF000`、`factory@0x10000`、
